@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roma portfolio admin</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;color:#2b1b13;background:#faf7f5}
+header{position:sticky;top:0;background:#2b1b13;color:#fff;padding:12px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:2}
+header b{margin-right:auto}
+button,.file{font:inherit;border:1px solid #d4583f;background:#fff;color:#d4583f;border-radius:8px;padding:6px 12px;cursor:pointer}
+button.main{background:#d4583f;color:#fff}button:disabled{opacity:.5}
+main{max-width:860px;margin:auto;padding:20px}
+details{background:#fff;border:1px solid #e9e2dc;border-radius:12px;padding:12px 16px;margin-bottom:12px}
+summary{cursor:pointer;font-weight:600}
+label{display:block;margin-top:12px;font-size:13px;color:#6b4a3a}
+input[type=text],textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #d9cfc7;border-radius:8px}
+.item{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.item img{width:54px;height:80px;object-fit:cover;border-radius:6px;background:#eee}
+.item input[type=text]{flex:1;width:auto;min-width:160px}
+.file input{display:none}.file{display:inline-block;margin-top:10px}
+#tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}summary{font-size:16px}
+main.split{max-width:1600px;display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:20px}.pv{position:sticky;top:80px;height:calc(100vh - 100px)}.pv iframe{width:100%;height:100%;border:1px solid #e9e2dc;border-radius:12px;background:#fff}
+</style></head><body>
+<header><b>Roma portfolio admin</b><span id="msg">Edit below, then press Save changes.</span>
+<button id="pvbtn" hidden>Live preview</button><button id="open">Connect folder</button><button id="save" class="main">Save changes</button></header>
+<main id="wrap"><div><nav id="tabs"></nav><div id="app"></div></div><aside class="pv" id="pv" hidden><iframe id="fr" title="Live preview of the site"></iframe></aside></main>
+<script src="js/config.js"></script>
+<script src="js/fields.js"></script>
+<script>
+var server=false, root, S, removed = [], dirty = false, app = document.getElementById("app"), stamp = Date.now();
+function $(id){return document.getElementById(id)}
+function say(t){$("msg").textContent=t}
+function el(tag,props,kids){var e=Object.assign(document.createElement(tag),props||{});(kids||[]).forEach(function(k){e.append(k)});return e}
+addEventListener("beforeunload",function(e){if(dirty)e.preventDefault()});
+async function handle(path,create){var p=path.split("/"),d=root;for(var i=0;i<p.length-1;i++)d=await d.getDirectoryHandle(p[i],{create:create});return d.getFileHandle(p[p.length-1],{create:create})}
+async function write(path,data){if(server){stamp=Date.now();var r=await fetch("/api/file?path="+encodeURIComponent(path),{method:"PUT",headers:{"x-admin":"1"},body:data});if(!r.ok)throw new Error("the server refused "+path);return}var w=await (await handle(path,true)).createWritable();await w.write(data);await w.close()}
+async function preview(img,path){if(!root||server){img.src=path+(server?"?t="+stamp:"");return}try{img.src=URL.createObjectURL(await (await handle(path)).getFile())}catch(e){img.removeAttribute("src")}}
+function slug(t){return t.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
+function picker(label,accept,many,fn){var i=el("input",{type:"file",accept:accept,multiple:many});i.onclick=function(e){if(!root){e.preventDefault();say("Connecting your folder… then click again.");connect(false)}};i.onchange=async function(){try{for(var f of i.files)await fn(f);changed()}catch(e){say("Could not add the file: "+e.message)}render()};return el("label",{className:"file"},[label,i])}
+function toImage(source,w,h,type){var k=Math.min(1,1600/Math.max(w,h)),c=el("canvas",{width:w*k,height:h*k});c.getContext("2d").drawImage(source,0,0,c.width,c.height);return new Promise(function(r){c.toBlob(r,type,.85)})}
+async function image(file,path,type){var b=await createImageBitmap(file);await write(path,await toImage(b,b.width,b.height,type||"image/jpeg"))}
+function cover(file,path){return new Promise(function(res){var v=el("video",{muted:true,preload:"auto",src:URL.createObjectURL(file)});v.onloadeddata=function(){v.currentTime=Math.min(2,v.duration/2)};v.onseeked=async function(){await write(path,await toImage(v,v.videoWidth,v.videoHeight,"image/jpeg"));res(true)};v.onerror=function(){res(false)}})}
+function field(label,value,set,long){var i=el(long?"textarea":"input",{value:value||""});if(long)i.rows=long;else i.type="text";i.oninput=function(){set(i.value);changed()};return el("label",{},[label,i])}
+function section(title,kids){var open=[...app.querySelectorAll("details[open] summary")].map(function(s){return s.textContent});return el("details",{open:section.open.includes(title)},[el("summary",{textContent:title})].concat(kids))}
+function btn(t,fn){return el("button",{textContent:t,onclick:function(){fn();changed();render()}})}
+function subInput(v){var u=el("input",{type:"text",value:v.sub||"",placeholder:"Subtitle",ariaLabel:"Subtitle"});u.oninput=function(){v.sub=u.value;changed()};return u}
+async function readFile(path){if(server)return await (await fetch(path+"?t="+Date.now())).blob();return await (await handle(path)).getFile()}
+function rows(list,kind){return list.map(function(v,i){
+  var img=el("img",{alt:""});preview(img,kind==="video"?v.poster:v.src);
+  var t=el("input",{type:"text",value:v.title,ariaLabel:"Caption"});t.oninput=function(){v.title=t.value;changed()};
+  function move(d){var j=i+d;if(j>=0&&j<list.length){list.splice(i,1);list.splice(j,0,v)}}
+  var sb=kind==="video"?subInput(v):"";return el("div",{className:"item"},[img,t,sb,btn("↑",function(){move(-1)}),btn("↓",function(){move(1)}),
+    picker(kind==="video"?"Change cover":"Change photo","image/*",false,async function(f){var p="images/uploads/"+Date.now()+".jpg";await image(f,p);if(kind==="video")v.poster=p;else v.src=p}),
+    btn("Delete",function(){list.splice(i,1);if(kind==="video")removed.push(v.src,v.poster)})])})}
+function render(){
+  section.open=[...app.querySelectorAll("details[open] summary")].map(function(s){return s.textContent});
+  var out=[];
+  out.push(section("Contacts",[["email","Email"],["instagram","Instagram link"],["tiktok","TikTok link"]].map(function(k){return field(k[1],S.contact[k[0]],function(v){S.contact[k[0]]=v})})));
+  out.push(section("Section titles and texts",FIELDS.map(function(f){var v=S.text[f[0]];return field(f[1],v===undefined?f[3]:v,function(n){S.text[f[0]]=n},2)})));
+  [["hair","Videos: hair care"],["life","Videos: lifestyle"],["services","Videos: services (2 overlapping phones)"]].forEach(function(r){var list=S.rows[r[0]];
+    out.push(section(r[1],rows(list,"video").concat(picker("+ Add videos","video/mp4,video/webm",true,async function(f){
+      var id=Date.now()+"-"+(slug(f.name.replace(/\.\w+$/,""))||"video"),src="videos/"+id+"."+f.name.split(".").pop().toLowerCase(),poster="images/posters/"+id+".jpg";
+      say("Copying "+f.name+"…");await write(src,f);var ok=await cover(f,poster);
+      list.push({title:f.name.replace(/\.\w+$/,""),sub:"",src:src,poster:ok?poster:""});
+      if(f.size>25e6)alert(f.name+" is large and may load slowly online. Compress it if you can.")}))))});
+  out.push(section("Gallery (first 3 are the big ones)",rows(S.gallery,"photo").concat(picker("+ Add photos","image/*",true,async function(f){var p="images/uploads/"+Date.now()+".jpg";await image(f,p);S.gallery.push({src:p,title:"New photo"})}))));
+  out.push(section("Main page photos",[["hero","Top photo"],["framed","Media kit photo"],["gallery-5","Contact photo"]].map(function(a){var p="images/"+a[0]+".jpg",img=el("img",{alt:""});preview(img,p);return el("div",{className:"item"},[img,el("span",{textContent:a[1]}),picker("Replace","image/*",false,function(f){return image(f,p)})])})));
+  var cats=Object.keys(S.brands),bk=[];
+  cats.forEach(function(cat){var list=S.brands[cat];
+    var cn=el("input",{type:"text",value:cat,ariaLabel:"Category name"});
+    cn.onchange=function(){var n=cn.value.trim();if(!n||S.brands[n]){cn.value=cat;return}var o={};Object.keys(S.brands).forEach(function(k){o[k===cat?n:k]=S.brands[k]});S.brands=o;changed();render()};
+    bk.push(el("div",{className:"item"},[el("b",{textContent:"Category"}),cn,btn("Delete category",function(){if(confirm("Delete the whole category "+cat+"?"))delete S.brands[cat]})]));
+    list.forEach(function(b,i){var img=el("img",{alt:""});preview(img,"logos/"+slug(b[0])+".png");
+      var n=el("input",{type:"text",value:b[0],ariaLabel:"Brand name"}),no=el("input",{type:"text",value:b[1]||"",placeholder:"Note (optional)",ariaLabel:"Note"}),cb=el("input",{type:"checkbox",checked:!!b[2]});
+      n.onchange=async function(){var v=n.value.trim();if(!v){n.value=b[0];return}try{if(slug(v)!==slug(b[0]))await write("logos/"+slug(v)+".png",await readFile("logos/"+slug(b[0])+".png"))}catch(e){}b[0]=v;changed();render()};
+      no.oninput=function(){b[1]=no.value;changed()};cb.onchange=function(){b[2]=cb.checked;changed()};
+      bk.push(el("div",{className:"item"},[img,n,no,el("label",{style:"margin:0"},[cb," International"]),picker("Change logo","image/*",false,function(f){return image(f,"logos/"+slug(b[0])+".png","image/png")}),btn("Delete",function(){list.splice(i,1)})]))});
+    bk.push(btn("+ Add brand to "+cat,function(){var n=(prompt("Brand name")||"").trim();if(n)list.push([n])}))});
+  bk.push(btn("+ Add category",function(){var n=(prompt("Category name")||"").trim();if(n&&!S.brands[n])S.brands[n]=[]}));
+  out.push(section("Brands",bk));
+  out.push(section("Audience numbers (empty = hidden)",Object.keys(S.audience).map(function(k){return field(k,S.audience[k],function(v){S.audience[k]=v})})));
+  app.replaceChildren.apply(app,out);
+  $("tabs").replaceChildren.apply($("tabs"),out.map(function(d){return el("button",{textContent:d.firstChild.textContent,onclick:function(){d.open=true;d.scrollIntoView({block:"center"})}})}))}
+function showPv(on){$("pv").hidden=!on;$("wrap").classList.toggle("split",on);if(on&&!$("fr").getAttribute("src"))$("fr").src="index.html"}
+function refreshPv(){var f=$("fr");if(!server||$("pv").hidden||!f.contentWindow)return;var y=0;try{y=f.contentWindow.scrollY}catch(e){}f.onload=function(){try{f.contentWindow.scrollTo(0,y)}catch(e){}};f.contentWindow.location.reload()}
+var pending=null,first=null,timer;
+function idb(){return new Promise(function(r,j){var q=indexedDB.open("pa",1);q.onupgradeneeded=function(){q.result.createObjectStore("h")};q.onsuccess=function(){r(q.result)};q.onerror=j})}
+async function stash(h){try{(await idb()).transaction("h","readwrite").objectStore("h").put(h,"root")}catch(e){}}
+async function unstash(){try{var d=await idb();return await new Promise(function(r){var q=d.transaction("h").objectStore("h").get("root");q.onsuccess=function(){r(q.result)};q.onerror=function(){r()}})}catch(e){}}
+async function readCfg(h){var f=await (await (await h.getDirectoryHandle("js")).getFileHandle("config.js")).getFile(),w={};new Function("window",await f.text())(w);return w.SITE}
+async function useHandle(h){try{var c=await readCfg(h);if(JSON.stringify(c)!==first)return false;root=h;return true}catch(e){return false}}
+async function connect(pick){
+  if(!window.showDirectoryPicker){say("Saving needs Chrome or Edge on a computer.");return false}
+  try{
+    if(!pick&&pending&&await pending.requestPermission({mode:"readwrite"})==="granted"&&await useHandle(pending)){render();say("Connected");return true}
+    var d=await showDirectoryPicker({mode:"readwrite"});
+    try{var c=await readCfg(d)}catch(e){say("Wrong folder. Choose the amira-portfolio folder.");return false}
+    root=d;pending=d;stash(d);
+    if(!dirty){S=c;S.text=S.text||{};removed=[];first=JSON.stringify(c)}
+    render();say(dirty?"Folder connected. Saving…":"Folder connected. Changes now save automatically.");if(dirty)doSave(false);return true}
+  catch(e){if(e.name!=="AbortError")say("Could not open the folder: "+e.message);return false}}
+async function doSave(manual){
+  if(!root&&!(await connect(false)))return;
+  try{await write("js/config.backup.js",server?await (await fetch("js/config.js?"+Date.now())).text():await (await (await handle("js/config.js")).getFile()).text());
+    await write("js/config.js","window.SITE = "+JSON.stringify(S,null,2)+";\n");dirty=false;say(server?"Saved ✓":"Saved ✓ Refresh the portfolio to see it.");refreshPv();
+    if(manual){var used=JSON.stringify(S),gone=removed.filter(function(p){return p&&/^(videos|images\/(posters|uploads))\//.test(p)&&!used.includes('"'+p+'"')});
+      if(gone.length&&confirm("Also delete "+gone.length+" removed video and cover files from the folder? This cannot be undone.")){for(var p of gone){if(server){await fetch("/api/file?path="+encodeURIComponent(p),{method:"DELETE",headers:{"x-admin":"1"}});continue}var a=p.split("/"),d=root;while(a.length>1)d=await d.getDirectoryHandle(a.shift());await d.removeEntry(a[0]).catch(function(){})}removed=[]}}}
+  catch(e){say("Not saved: "+e.message)}}
+$("open").onclick=function(){connect(true)};
+$("save").onclick=function(){doSave(true)};
+function changed(){dirty=true;clearTimeout(timer);if(root){say("Saving…");timer=setTimeout(function(){doSave(false)},1200)}else say("Not saved yet. Press Save changes once to connect your folder.")}
+(async function(){pending=await unstash();if(pending&&await pending.queryPermission({mode:"readwrite"})==="granted"&&await useHandle(pending)){say("Connected. Changes save automatically.");render()}else if(pending)say("Press Save changes once to reconnect, then it saves automatically.")})();
+if(window.SITE){S=window.SITE;first=JSON.stringify(S);S.text=S.text||{};render()}else say("js/config.js is missing. Keep admin.html inside the amira-portfolio folder.");
+(async function(){if(!/^https?:/.test(location.protocol))return;try{var r=await fetch("/api/ping");if(r.ok&&(await r.text())==="ok"){server=true;root={};$("open").hidden=true;try{sessionStorage.setItem("introSeen","1")}catch(e){}$("pvbtn").hidden=false;$("pvbtn").onclick=function(){showPv($("pv").hidden)};if(innerWidth>=1100)showPv(true);say("Connected. Changes save automatically.");render()}}catch(e){}})();
+</script></body></html>
