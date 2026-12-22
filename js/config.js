@@ -46,8 +46,8 @@ window.SITE = {
     ],
     "life": [
       {
-        "title": "Hair talk",
-        "sub": "Beach lifestyle",
+        "title": "Numa focus",
+        "sub": "Creative UGC vid",
         "src": "videos/video-2.mp4",
         "poster": "images/posters/poster-2.jpg"
       },
@@ -138,9 +138,6 @@ window.SITE = {
       ],
       [
         "Tharaa"
-      ],
-      [
-        "Root to Tip"
       ]
     ],
     "Skin care": [
@@ -236,11 +233,11 @@ window.SITE = {
     },
     {
       "src": "images/gallery-4.jpg",
-      "title": "Beach day"
+      "title": "BTS Numa collab"
     },
     {
       "src": "images/gallery-5.jpg",
-      "title": "Garden walk"
+      "title": "clarpreneur event"
     },
     {
       "src": "images/gallery-6.jpg",
@@ -252,7 +249,7 @@ window.SITE = {
     },
     {
       "src": "images/gallery-8.jpg",
-      "title": "Expo visit"
+      "title": "visit to byd"
     },
     {
       "src": "images/gallery-9.jpg",
